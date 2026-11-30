@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SGTI — Sistema de Gestão TJMG</title><!-- build:1795465157 -->
+<title>SGTI — Sistema de Gestão TJMG</title><!-- build:1796044391 -->
 <script>(function(){try{if(localStorage.getItem("sgti_theme")==="dark")document.documentElement.setAttribute("data-theme","dark");}catch(e){}})();</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
@@ -3253,10 +3253,12 @@ function PageRota({ onOsCriada, os: todasOS }) {
       sistemas: sistemasDetectados,
       tipo: o.tipo || "",
       prioridade: o.prioridade || "",
-      observacoes: (o.observacoes || "").split("<br>").filter(l => !/^Rota:\s*\d+/i.test(l)).join("\n")
+      os_origem: o.os_origem || "",
+      observacoes: (o.observacoes || "").split(/<br>|\n/).filter(l => !/^Rota:\s*\d+/i.test(l)).join("\n")
     });
   };
   const salvarEdicaoOS = async (o) => {
+    if (editForm.tipo === "Correção" && !(editForm.os_origem || "").trim()) { alert("Informe o número da OS original desta correção."); return; }
     setSalvandoEdicao(true);
     try {
       const rotaTag = (o.observacoes || "").split(/<br>|\n/).find(l => /^Rota:\s*\d+/i.test(l)) || "";
@@ -3268,7 +3270,8 @@ function PageRota({ onOsCriada, os: todasOS }) {
           servico: "Manutenção: " + editForm.sistemas.join(", "),
           tipo: editForm.tipo,
           prioridade: editForm.prioridade,
-          observacoes: novasObs
+          observacoes: novasObs,
+          ...(editForm.tipo === "Correção" ? { os_origem: editForm.os_origem.trim() } : {})
         })
       });
       setEditandoOSId(null);
@@ -3292,6 +3295,18 @@ function PageRota({ onOsCriada, os: todasOS }) {
   const [msg, setMsg] = useState("");
   const [resultado, setResultado] = useState(null);
   const [resultadoRotaNome, setResultadoRotaNome] = useState("");
+  // Correção / retorno de garantia: mesma regra da Nova OS (nº "{original}-R", os_origem, [RETORNO_PAGO])
+  const infoOrigem = stop => {
+    const num = (stop.osOrigem || "").trim();
+    const orig = num ? (todasOS || []).find(o => o.numero === num) : null;
+    const paga = !!orig && orig.status === "Concluída" && orig.avaliacao === "satisfatorio";
+    const dias = orig ? Math.round((new Date(dt + "T12:00") - new Date((orig.data_os || "") + "T12:00")) / 86400000) : null;
+    const dentro90 = dias !== null && !isNaN(dias) && dias >= 0 && dias <= 90;
+    const retornoPago = paga && (stop.retornoPago === true || stop.retornoPago === false ? stop.retornoPago : dentro90);
+    return { num, orig, paga, dias, dentro90, retornoPago };
+  };
+  const setStopOrigem = (i, val) => setStops(stops.map((s, idx) => idx === i ? { ...s, osOrigem: val, retornoPago: null } : s));
+  const setStopRetornoPago = (i, val) => setStops(stops.map((s, idx) => idx === i ? { ...s, retornoPago: val } : s));
   const [excluirNumRota, setExcluirNumRota] = useState("");
   const [osParaExcluir, setOsParaExcluir] = useState(null);
   const [excluindo, setExcluindo] = useState(false);
@@ -3355,7 +3370,8 @@ function PageRota({ onOsCriada, os: todasOS }) {
     const isColar = contratoSel === "181/2026" ? COLAR_181.has(_mun) : COLAR_CIDADES.has(_mun);
     const t = tipoParada || tipo;
     let dias, uteis = false;
-    if (t.includes("Emergencial")) { dias = isColar ? 2 : 5; uteis = true; }
+    if (t === "Correção") { dias = isColar ? 1 : 3; uteis = true; }
+    else if (t.includes("Emergencial")) { dias = isColar ? 2 : 5; uteis = true; }
     else { dias = isColar ? 10 : 30; }
     const r = new Date(dt + "T12:00");
     if (uteis) { let u = 0; while (u < dias) { r.setDate(r.getDate() + 1); if (r.getDay() !== 0 && r.getDay() !== 6) u++; } }
@@ -3381,15 +3397,19 @@ function PageRota({ onOsCriada, os: todasOS }) {
     if (!rotaNome.trim()) { setMsg("Dê um nome/número pra rota."); return; }
     const validos = stops.filter(s => s.comarca && s.sistemas.length > 0);
     if (!validos.length) { setMsg("Adicione ao menos uma parada com comarca e sistema(s) selecionado(s)."); return; }
+    const semOrigem = validos.find(s => (s.tipoOverride || tipo) === "Correção" && !(s.osOrigem || "").trim());
+    if (semOrigem) { setMsg("Informe a OS original da correção na parada de " + semOrigem.comarca + "."); return; }
     setLoading(true); setMsg(""); setResultado(null);
     const criadas = [];
     try {
       let ultimoSeq = await buscarProximoNum(contratoSel);
       for (const stop of validos) {
-        ultimoSeq++;
-        let numero = formatNum(contratoSel, ultimoSeq);
-        const servico = "Manutenção: " + stop.sistemas.join(", ");
         const stopTipo = stop.tipoOverride || tipo;
+        const isCorrecao = stopTipo === "Correção";
+        const origem = isCorrecao ? infoOrigem(stop) : null;
+        if (!isCorrecao) ultimoSeq++;
+        let numero = isCorrecao ? origem.num + "-R" : formatNum(contratoSel, ultimoSeq);
+        const servico = "Manutenção: " + stop.sistemas.join(", ");
         const stopPrio = stopTipo.includes("Emergencial") ? (stop.prioOverride || prio) : "";
         const urlsAnexoStop = await uploadArquivos(stop.arquivo);
         const obsExtrasStop = [
@@ -3412,8 +3432,8 @@ function PageRota({ onOsCriada, os: todasOS }) {
           tipo: stopTipo,
           prioridade: stopPrio,
           regiao: (contratoSel === "181/2026" ? COLAR_181 : COLAR_CIDADES).has((stop.comarca || "").split(" - ")[0]) ? "Colar Metropolitano" : "Interior",
-          observacoes: (stop.obs?.trim() ? stop.obs.trim() + "<br>" : "") + (obsExtrasStop ? obsExtrasStop + "<br>" : "") + "Rota: " + rotaNome.trim(),
-          os_origem: null,
+          observacoes: (stop.obs?.trim() ? stop.obs.trim() + "<br>" : "") + (obsExtrasStop ? obsExtrasStop + "<br>" : "") + "Rota: " + rotaNome.trim() + (origem?.retornoPago ? "\n[RETORNO_PAGO]" : ""),
+          os_origem: isCorrecao ? origem.num : null,
           data_os: dt,
           status: "Aberta",
           criado_por: (getSession()?.fiscal?.email || "sistema-rota"),
@@ -3429,7 +3449,9 @@ function PageRota({ onOsCriada, os: todasOS }) {
             ok = true;
           } catch (e) {
             if (/23505|duplicate key/i.test(e?.message || "") && tentativas < 4) {
-              ultimoSeq++; numero = formatNum(contratoSel, ultimoSeq); corpo.numero = numero;
+              if (isCorrecao) numero = origem.num + "-R" + (tentativas + 1);
+              else { ultimoSeq++; numero = formatNum(contratoSel, ultimoSeq); }
+              corpo.numero = numero;
             } else throw e;
           }
         }
@@ -3494,7 +3516,9 @@ function PageRota({ onOsCriada, os: todasOS }) {
                     React.createElement(ComarcaInput, { value: editForm.comarca, onChange: (k) => setEditForm(f => ({ ...f, comarca: k })) })),
                   React.createElement("div", { className: "fld" }, React.createElement("label", null, "Tipo"),
                     React.createElement("select", { value: editForm.tipo, onChange: e => setEditForm(f => ({ ...f, tipo: e.target.value })) },
-                      ["Presencial Programado", "Presencial Emergencial"].map(t => React.createElement("option", { key: t, value: t }, t)))),
+                      ["Presencial Programado", "Presencial Emergencial", "Correção"].map(t => React.createElement("option", { key: t, value: t }, t)))),
+                  editForm.tipo === "Correção" && React.createElement("div", { className: "fld" }, React.createElement("label", null, "OS original (obrigatório)"),
+                    React.createElement("input", { value: editForm.os_origem, onChange: e => setEditForm(f => ({ ...f, os_origem: e.target.value })) })),
                   editForm.tipo.includes("Emergencial") && React.createElement("div", { className: "fld" }, React.createElement("label", null, "Prioridade"),
                     React.createElement("select", { value: editForm.prioridade, onChange: e => setEditForm(f => ({ ...f, prioridade: e.target.value })) },
                       React.createElement("option", { value: "" }, "—"),
@@ -3537,7 +3561,8 @@ function PageRota({ onOsCriada, os: todasOS }) {
         React.createElement("div", { className: "fld" }, React.createElement("label", null, "Tipo (aplica a todas as paradas)"),
           React.createElement("select", { value: tipo, onChange: e => { setTipo(e.target.value); setPrio(""); } },
             React.createElement("option", null, "Presencial Programado"),
-            React.createElement("option", null, "Presencial Emergencial")
+            React.createElement("option", null, "Presencial Emergencial"),
+            React.createElement("option", { value: "Correção" }, "Correção / Retorno de garantia")
           )),
         tipo.includes("Emergencial") && React.createElement("div", { className: "fld" }, React.createElement("label", null, "Prioridade"),
           React.createElement("select", { value: prio, onChange: e => setPrio(e.target.value) },
@@ -3586,6 +3611,21 @@ function PageRota({ onOsCriada, os: todasOS }) {
           ))
         );
       })(),
+      (s.tipoOverride || tipo) === "Correção" && (() => {
+        const o = infoOrigem(s);
+        return React.createElement("div", { className: "fg", style: { marginBottom: 10 } },
+          React.createElement("label", null, "OS original desta correção (obrigatório)"),
+          React.createElement("input", { value: s.osOrigem || "", onChange: e => setStopOrigem(i, e.target.value), placeholder: "Ex: 181-120" }),
+          o.orig && React.createElement("div", { style: { fontSize: 11, color: "var(--green)", marginTop: 3 } }, "✓ OS " + o.num + ": " + (o.orig.comarca || "") + " — " + (o.orig.servico || "").substring(0, 50)),
+          o.orig && s.comarca && o.orig.comarca !== s.comarca && React.createElement("div", { style: { fontSize: 11, color: "var(--red)", marginTop: 3 } }, "⚠️ A comarca da OS original é diferente da comarca desta parada."),
+          o.num && !o.orig && React.createElement("div", { style: { fontSize: 11, color: "var(--red)", marginTop: 3 } }, "⚠️ Não encontrei essa OS — confira o número. Sem a OS original, a Correção cobra como presencial normal."),
+          o.paga && React.createElement("div", { style: { marginTop: 8, padding: "10px 12px", borderRadius: 8, background: "#eff6ff", border: "1px solid #93c5fd", fontSize: 12, color: "#1e3a5f" } },
+            React.createElement("label", { style: { display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" } },
+              React.createElement("input", { type: "checkbox", checked: o.retornoPago, onChange: e => setStopRetornoPago(i, e.target.checked), style: { marginTop: 2 } }),
+              React.createElement("span", null, React.createElement("strong", null, "Retorno de OS já paga"), " — a OS " + o.num + " já foi concluída e avaliada como satisfatória. Marcado: cobra só as peças e a fração de diária delas (sem atendimento, km e diária base).")),
+            !o.dentro90 && React.createElement("div", { style: { marginTop: 6, color: "var(--red)", fontWeight: 600 } }, "⚠️ A OS original tem " + o.dias + " dias (mais de 90): fora da garantia de serviço, cobra a visita normal. Desmarcado por padrão."))
+        );
+      })(),
       React.createElement("div", { className: "fg", style: { marginBottom: 10 } },
         React.createElement("label", null, "Contato no local (opcional)"),
         React.createElement("input", { value: s.contato, onChange: e => setStopContato(i, e.target.value), placeholder: "Ex: João - (31) 99999-9999" })
@@ -3628,7 +3668,8 @@ function PageRota({ onOsCriada, os: todasOS }) {
           React.createElement("div", { className: "fld" }, React.createElement("label", null, "Tipo desta parada"),
             React.createElement("select", { value: s.tipoOverride, onChange: e => setStopTipo(i, e.target.value) },
               React.createElement("option", null, "Presencial Programado"),
-              React.createElement("option", null, "Presencial Emergencial")
+              React.createElement("option", null, "Presencial Emergencial"),
+              React.createElement("option", { value: "Correção" }, "Correção / Retorno de garantia")
             )),
           s.tipoOverride.includes("Emergencial") && (() => {
             const _munParada = (s.comarca || "").split(" - ")[0];
