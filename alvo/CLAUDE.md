@@ -109,6 +109,9 @@ Sistema de gestão de contratos de segurança eletrônica (CFTV, alarme, portal 
 - ⚠️ Bug corrigido em 14/10: o painel de preenchimento (Medição e Lançamento Manual) calculava `calcFracao(l)` com `l.pecas` cru, então a **fração de diária exibida** contava as 5 câmeras da franquia (a medição em si já descontava). Agora `calcFracao` usa `pecasCobraveis(l.pecas)` e o painel mostra um aviso azul "Câmeras instaladas: N — X dentro da franquia" (`resumoFranquiaCameras`). Regra geral: qualquer lugar que some peso/valor de peças — inclusive telas de formulário, não só a medição — usa `pecasCobraveis`.
 - Controle de Ativos: aparecem no Anexo V via `anexoVCodigosOrdenados()`; "usado" = quantidade **cobrada** (acima da franquia). Sem qtd contratada (aditivo) → restante negativo ao usar, igual aos demais itens novos.
 
+### Item 3.8.21 (Anexo V) — desde 01/12/2026
+- Caixa de Passagem VBOX 1100, R$ 18,00/un, **sem fração de diária** (`FRAC_D` = 0). Sem quantidade contratada (aditivo).
+
 ### Correção na Rota — desde 30/11/2026
 - `PageRota` tem o tipo "Correção / Retorno de garantia" (padrão da rota, por parada e na edição de OS da rota). Cada parada de Correção exige a OS original: número `{original}-R` (`-R2`… se já existir), `os_origem`, prazo 1/3 dias úteis e `[RETORNO_PAGO]` automático (original concluída e satisfatória, ≤90 dias; checkbox para trocar) — mesma regra da Nova OS. Mudou numa tela? Mudar na outra.
 
